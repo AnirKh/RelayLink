@@ -39,7 +39,7 @@ const SOURCE = [
 
 const ELEMENTS = ["keyVerifyDropdown", "keyVerifyBtn", "keyVerifyIcon", "factWhoCanRead", "factCipherValue",
                   "factCallsValue", "factPathValue", "factYourIpValue", "factPeerIpValue",
-                  "factYourDeviceValue", "factPeerDeviceValue"];
+                  "factYourDeviceValue", "factPeerDeviceValue", "relayRow", "relayToggle"];
 
 function element() {
   const classes = new Set();
@@ -53,11 +53,12 @@ function element() {
 /** Draws the shield for one situation and hands back what is on screen.
     t() returns the key it was asked for, so a sentence can be named exactly. */
 function draw({ ready = false, secure = false, verified = false, path = null, addresses = null,
-                peer = null, mine = { os: "android", browser: "chrome" }, keyAgreement = "ECDH" } = {}) {
+                peer = null, mine = { os: "android", browser: "chrome" }, keyAgreement = "ECDH",
+                relayAvailable = false, policy = "all" } = {}) {
   const dom = Object.fromEntries(ELEMENTS.map(name => [name, element()]));
   let whereDrawn = 0;      // the owner's "Where are you?" button follows the shield — see where.test.js
-  const names  = ["G", "DCS", "t", "e2eReady", "e2eSecureMode", "e2eVerified", "_lastPath", "_lastAddresses", "peerDevice", "MY_DEVICE", "keyAgreement", "drawWhereBtn", ...ELEMENTS];
-  const values = [G, DCS, key => key, ready, secure, verified, path, addresses, peer, mine, keyAgreement, () => { whereDrawn++; }, ...ELEMENTS.map(n => dom[n])];
+  const names  = ["G", "DCS", "t", "e2eReady", "e2eSecureMode", "e2eVerified", "_lastPath", "_lastAddresses", "peerDevice", "MY_DEVICE", "keyAgreement", "drawWhereBtn", "relayAvailable", "ICE_CONFIG", ...ELEMENTS];
+  const values = [G, DCS, key => key, ready, secure, verified, path, addresses, peer, mine, keyAgreement, () => { whereDrawn++; }, relayAvailable, { iceTransportPolicy: policy }, ...ELEMENTS.map(n => dom[n])];
   new Function(...names, `${SOURCE}\nupdateShield();`)(...values);
   return {
     dom,
@@ -72,7 +73,9 @@ function draw({ ready = false, secure = false, verified = false, path = null, ad
     yourIp:   dom.factYourIpValue.textContent,
     theirIp:  dom.factPeerIpValue.textContent,
     yours:    dom.factYourDeviceValue.textContent,
-    theirs:   dom.factPeerDeviceValue.textContent
+    theirs:   dom.factPeerDeviceValue.textContent,
+    relayShown: !dom.relayRow.classList.has("hidden"),
+    relayOn:    dom.relayToggle.checked === true
   };
 }
 
@@ -204,4 +207,26 @@ test("a code room's panel names SPAKE2 as the key exchange", () => {
   /* The cipher line follows how the key was actually agreed. */
   assert.match(draw({ ready: true, verified: true, keyAgreement: "SPAKE2" }).cipher, /SPAKE2 P-256/);
   assert.match(draw({ ready: true, keyAgreement: "ECDH" }).cipher, /ECDH P-256/);
+});
+
+/* ══════════════════════════════════════════
+   "Slow? Use relay"
+══════════════════════════════════════════ */
+
+test("no relay on the server: no switch for one", () => {
+  assert.equal(draw({ relayAvailable: false }).relayShown, false);
+});
+
+test("a relay: the switch is shown, and says what the links are set to", () => {
+  assert.deepEqual([draw({ relayAvailable: true }).relayShown, draw({ relayAvailable: true }).relayOn], [true, false]);
+  assert.equal(draw({ relayAvailable: true, policy: "relay" }).relayOn, true);
+});
+
+test("the switch turns relay-only on only with a relay, and finds a fresh route at once", () => {
+  const m = app.match(/^function setRelayOnly\(on\)\s*\{[\s\S]*?^\}/m);
+  assert.ok(m, "setRelayOnly not found in app.js");
+  assert.match(m[0], /iceTransportPolicy = on && relayAvailable \? "relay" : "all"/);
+  assert.match(m[0], /applyIceConfig\(\)/);
+  assert.match(m[0], /routesAfterNetworkChange\(\)/);
+  assert.match(app, /relayToggle\.addEventListener\("change", \(\) => setRelayOnly\(relayToggle\.checked\)\)/);
 });

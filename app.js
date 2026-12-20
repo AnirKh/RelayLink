@@ -27,7 +27,7 @@
 
    APP_BUILD is written by tools/sync-build.js and by nothing else.
 ══════════════════════════════════════════════ */
-const APP_BUILD = "202611281017-8c321f12";
+const APP_BUILD = "202612200548-abe173ad";
 
 function refuseToRunInAStalePage() {
   let builtFor = null;
@@ -252,6 +252,8 @@ const factWhoCanRead      = document.getElementById("factWhoCanRead");
 const factCipherValue     = document.getElementById("factCipherValue");
 const factCallsValue      = document.getElementById("factCallsValue");
 const factPathValue       = document.getElementById("factPathValue");
+const relayRow            = document.getElementById("relayRow");
+const relayToggle         = document.getElementById("relayToggle");
 const factYourIpValue     = document.getElementById("factYourIpValue");
 const factPeerIpValue     = document.getElementById("factPeerIpValue");
 const factYourDeviceValue = document.getElementById("factYourDeviceValue");
@@ -1295,15 +1297,67 @@ function wakeServer() {
     });
 }
 
+const STUN_SERVERS = [
+  { urls: "stun:stun.l.google.com:19302"  },
+  { urls: "stun:stun1.l.google.com:19302" },
+  { urls: "stun:stun2.l.google.com:19302" },
+  { urls: "stun:stun.cloudflare.com:3478" }
+];
 const ICE_CONFIG = {
-  iceServers: [
-    { urls: "stun:stun.l.google.com:19302"  },
-    { urls: "stun:stun1.l.google.com:19302" },
-    { urls: "stun:stun2.l.google.com:19302" },
-    { urls: "stun:stun.cloudflare.com:3478" }
-  ],
+  iceServers: STUN_SERVERS.slice(),
   iceTransportPolicy: "all"
 };
+
+/* ── The relay, for when direct is not possible ──
+   Direct is always tried first ("all"); the relay on the Pi only carries
+   the traffic when no direct route works, or a better one is not found.
+   Its password lasts a day (turn.js on the server), so it is fetched again
+   well before then, and links already open are given the new one. No relay
+   (an old server, or none set up): direct-only, as before. */
+const TURN_REFRESH_MS = 6 * 60 * 60 * 1000;
+const TURN_RETRY_MS   = 5 * 60 * 1000;
+
+let relayAvailable = false;
+
+/** The open links take the current settings; the next route they find uses them. */
+function applyIceConfig() {
+  for (const c of [pc, callPc]) {
+    if (c && c.signalingState !== "closed") { try { c.setConfiguration(ICE_CONFIG); } catch (_) {} }
+  }
+}
+
+/* ── "Slow? Use relay" — the switch in the shield's panel ──
+   Asked for: a direct route can stay up yet carry only a few KB/s, and the
+   browser never leaves a route that works. On, this side gathers relay
+   routes only ("relay"), and a fresh route is found at once for the chat and
+   any call — the same restart as a changed network (routesAfterNetworkChange).
+   One side is enough: a route through the relay on one end goes through it
+   end to end, so the other person need do nothing; their panel says
+   "Relayed" too. Off goes back to trying direct first. It stays as set for
+   later chats on this page, and it is shown in the panel, never hidden.    */
+function setRelayOnly(on) {
+  ICE_CONFIG.iceTransportPolicy = on && relayAvailable ? "relay" : "all";
+  applyIceConfig();
+  renderShieldFacts();
+  if (currentSession && pc) routesAfterNetworkChange();
+}
+relayToggle.addEventListener("change", () => setRelayOnly(relayToggle.checked));
+
+function loadTurn() {
+  fetch(`${SERVER_URL}/api/turn`, { headers: { "X-DC-Client": "1" }, cache: "no-store" })
+    .then(r => (r.ok ? r.json() : null))
+    .then(j => {
+      const relay = G.turnServerFrom(j);
+      if (!relay) return;
+      ICE_CONFIG.iceServers = [...STUN_SERVERS, relay];
+      relayAvailable = true;
+      applyIceConfig();
+      renderShieldFacts();
+      setTimeout(loadTurn, TURN_REFRESH_MS);
+    })
+    .catch(() => setTimeout(loadTurn, TURN_RETRY_MS));
+}
+loadTurn();
 
 /* ── Apply i18n on load ─────────────────────── */
 applyI18n();
@@ -7250,6 +7304,8 @@ function renderShieldFacts() {
   factPathValue.textContent = path
     ? t({ direct: "pathDirect", local: "pathLocal", relayed: "pathRelayed" }[path.kind])
     : "—";
+  relayRow.classList.toggle("hidden", !relayAvailable);
+  relayToggle.checked = ICE_CONFIG.iceTransportPolicy === "relay";
 
   /* An address the browser will not give is said to be hidden. A dash means
      there is nothing to show yet, or that a relay stands in for the devices.

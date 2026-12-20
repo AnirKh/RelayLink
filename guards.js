@@ -1689,6 +1689,22 @@
   ══════════════════════════════════════════ */
 
   /**
+   * The relay (TURN) server from the server's /api/turn reply, ready for
+   * RTCPeerConnection — or null, and the app stays direct-only. The reply
+   * comes over the network, so nothing past this shape reaches WebRTC.
+   */
+  function turnServerFrom(j) {
+    if (!j || typeof j !== "object") return null;
+    const { urls, username, credential } = j;
+    if (!Array.isArray(urls) || !urls.length || urls.length > 4) return null;
+    if (!urls.every(u => typeof u === "string" && u.length <= 200 &&
+                         /^turns?:[A-Za-z0-9.-]+(:\d{1,5})?(\?transport=(udp|tcp))?$/.test(u))) return null;
+    if (typeof username !== "string" || !/^\d{1,12}$/.test(username)) return null;
+    if (typeof credential !== "string" || !/^[A-Za-z0-9+/=]{1,100}$/.test(credential)) return null;
+    return { urls: urls.slice(), username, credential };
+  }
+
+  /**
    * Where to knock for someone, as their device sent it: the push subscription
    * that wakes it. Believed only in the shape a browser makes — a web address,
    * the browser's P-256 public key, its 16-byte secret — since it is kept,
@@ -1922,7 +1938,7 @@
     HOST_ROOM_MAX_AGE_MS, restorableHostRoom,
     SAVED_SECRET, SAVED_ROOM, PERSON_NAME_MAX, SAVED_PEOPLE_MAX,
     personName, savedPeople, mayOfferSave, saveOfferValid, keepTheirOffer, mayUsePlainKey,
-    knockAddressValid, knockState,
+    knockAddressValid, knockState, turnServerFrom,
     WHERE_NET_TYPES, WHERE_NET_SPEEDS, WHERE_LOC_ERRORS, mayAskWhere, whereAskValid, whereAnswer, chatLocation, ipPlace,
     MAIL_THREAD_MAX, MAIL_SEEN_MAX, MAIL_FILE_MAX, mailFileValid, otherSide, mailStore, mailUnread, arrivedAt, mailRefusalKey,
     MAIL_KEYS_KEPT, mailKeyOfferValid, mailKeyState, proposeMailKey, acceptMailKey, confirmMailKey, mailKeyOrder,

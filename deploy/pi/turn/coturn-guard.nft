@@ -1,0 +1,17 @@
+#!/usr/sbin/nft -f
+# The relay may send UDP only to its own relay ports on the Pi's Tailscale
+# address — a second lock behind turnserver.conf's peer rules, so a mistake
+# there cannot turn it into a way to reach the Pi's other services.
+# Loaded by coturn-guard.service, before coturn starts.
+
+table inet coturn_guard
+delete table inet coturn_guard
+
+table inet coturn_guard {
+  chain out {
+    type filter hook output priority 0; policy accept;
+    meta skuid "turnserver" meta l4proto udp ip daddr != 100.88.128.9 drop
+    meta skuid "turnserver" meta l4proto udp udp dport != 49160-49299 drop
+    meta skuid "turnserver" meta nfproto ipv6 meta l4proto udp drop
+  }
+}

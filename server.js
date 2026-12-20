@@ -165,6 +165,7 @@ const { getClientIp, isLoopbackIp, TRUSTED_PROXY_HOPS } = require("./clientip");
 /* Sliding-window counters and log sanitising — small, pure, and tested
    directly rather than through a running server. See ratelimit.js. */
 const { slidingAllow, pruneExpired, safeLabel, joinVerdict } = require("./ratelimit");
+const { turnSettings, turnCredentials } = require("./turn");
 
 const app    = express();
 const server = http.createServer(app);
@@ -429,6 +430,25 @@ app.get("/api/ping", (req, res) => res.json({
   /* Whether a photo or file can wait here for someone away, and how big. */
   mailFileMaxBytes: mail.filesOn ? MAIL_FILE_MAX_BYTES : 0
 }));
+
+/* ── /api/turn — a short-lived password for the relay ──
+   When two devices cannot reach each other directly (or only very slowly),
+   the relay on the Pi carries their sealed traffic. See turn.js. 404 when
+   this server has no relay; the app then works direct-only, as before. */
+const TURN = turnSettings(process.env);
+const TURN_WINDOW_MS = 10 * 60 * 1000;
+const TURN_MAX       = 30;
+const turnHits = new Map();
+setInterval(() => pruneExpired(turnHits, TURN_WINDOW_MS), 60_000).unref();
+
+app.get("/api/turn", requireClientHeader, (req, res) => {
+  res.setHeader("Cache-Control", "no-store");
+  if (!TURN) return res.status(404).json({ error: "No relay", code: "no-relay" });
+  if (!slidingAllow(turnHits, getClientIp(req), TURN_MAX, TURN_WINDOW_MS)) {
+    return res.status(429).json({ error: "Too many requests", code: "too-many" });
+  }
+  res.json(turnCredentials(TURN));
+});
 
 /** Non-simple header forces CORS preflight; simple cross-site forms cannot set it. */
 function requireClientHeader(req, res, next) {

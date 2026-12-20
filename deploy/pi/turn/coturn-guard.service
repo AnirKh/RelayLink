@@ -1,0 +1,15 @@
+# Loads coturn-guard.nft before the relay starts — see deploy/pi/turn/README.md.
+[Unit]
+Description=Firewall rules for the Өртөө relay (coturn)
+Before=coturn.service
+After=network-pre.target
+
+[Service]
+Type=oneshot
+RemainAfterExit=yes
+ExecStart=/usr/sbin/nft -f /etc/coturn-guard.nft
+ExecStop=/usr/sbin/nft delete table inet coturn_guard
+
+[Install]
+WantedBy=multi-user.target
+RequiredBy=coturn.service
