@@ -27,7 +27,7 @@
 
    APP_BUILD is written by tools/sync-build.js and by nothing else.
 ══════════════════════════════════════════════ */
-const APP_BUILD = "202612200548-abe173ad";
+const APP_BUILD = "202612200652-21e7eaad";
 
 function refuseToRunInAStalePage() {
   let builtFor = null;
@@ -1328,20 +1328,71 @@ function applyIceConfig() {
 
 /* ── "Slow? Use relay" — the switch in the shield's panel ──
    Asked for: a direct route can stay up yet carry only a few KB/s, and the
-   browser never leaves a route that works. On, this side gathers relay
-   routes only ("relay"), and a fresh route is found at once for the chat and
-   any call — the same restart as a changed network (routesAfterNetworkChange).
-   One side is enough: a route through the relay on one end goes through it
-   end to end, so the other person need do nothing; their panel says
-   "Relayed" too. Off goes back to trying direct first. It stays as set for
-   later chats on this page, and it is shown in the panel, never hidden.    */
-function setRelayOnly(on) {
+   browser never leaves a route that works.
+
+   A restart of the same connection is not enough: tried on real phones and
+   in Chromium, after an ICE restart with "relay" the browser keeps the old
+   direct pair, because it only moves to a new pair that ranks higher, and a
+   relayed one never does. A fresh connection made with "relay" does go
+   through the relay. So the switch rebuilds the chat's link:
+
+     1. this side sets the rule and tells the other (relay-mode, sealed);
+     2. both sides set the same rule — the switch reads the same on both;
+     3. the host makes a fresh connection and offers it (rebuildChatLink);
+        a guest that switched waits for the host to do it;
+     4. the guest, offered a fresh connection while it has one, lets the old
+        one go first (see "offer").
+
+   The messages stay. The key is agreed again on the fresh channel, as after
+   any reconnection. A call in progress ends — its route is the old one —
+   and the next call goes the new way. It stays as set for later chats on
+   this page. An older page on the other side ignores relay-mode.          */
+function setRelayRule(on) {
   ICE_CONFIG.iceTransportPolicy = on && relayAvailable ? "relay" : "all";
   applyIceConfig();
   renderShieldFacts();
-  if (currentSession && pc) routesAfterNetworkChange();
+}
+
+async function setRelayOnly(on) {
+  setRelayRule(on);
+  if (!currentSession || !pc || !dcReady()) return;     // the next chat starts this way
+  try { await dcSendE2e({ type: "relay-mode", on: ICE_CONFIG.iceTransportPolicy === "relay" }); } catch (_) {}
+  if (isHost) setTimeout(rebuildChatLink, 500);         // let the message leave on the old channel first
+  else appendSys(t(on ? "relayReconnecting" : "directReconnecting"));
 }
 relayToggle.addEventListener("change", () => setRelayOnly(relayToggle.checked));
+
+/** The other side flipped the switch: the same rule here, and the host rebuilds. */
+function receiveRelayMode(data) {
+  if (typeof data.on !== "boolean") return;
+  setRelayRule(data.on);
+  if (isHost) rebuildChatLink();
+  else appendSys(t(data.on ? "relayReconnecting" : "directReconnecting"));
+}
+
+/** The host: a fresh connection under the current rule, the chat kept. */
+async function rebuildChatLink() {
+  if (!isHost || !currentSession || !pc || !serverPathOpen()) return;
+  appendSys(t(ICE_CONFIG.iceTransportPolicy === "relay" ? "relayReconnecting" : "directReconnecting"));
+  dropOldLink();
+  createPeerConnection();
+  dataChannel = pc.createDataChannel("chat");
+  dataChannel.binaryType = "arraybuffer";
+  setupDataChannel();
+  watchConnecting();
+  try {
+    const offer = await pc.createOffer();
+    await pc.setLocalDescription(offer);
+    wsSend({ type: "offer", offer: pc.localDescription, sessionId: currentSession.sessionId });
+  } catch (e) { console.error("Could not rebuild the chat's link:", e); }
+}
+
+/** The link being replaced goes quietly: its channel closing is not "the
+    other side left", and a call on it is over. */
+function dropOldLink() {
+  if (dataChannel) dataChannel.onclose = null;
+  if (inCall) { endCall(false); appendSys(t("relayCallEnded")); }
+}
 
 function loadTurn() {
   fetch(`${SERVER_URL}/api/turn`, { headers: { "X-DC-Client": "1" }, cache: "no-store" })
@@ -5036,6 +5087,16 @@ async function handleSignaling(data) {
       break;
 
     case "offer":
+      /* An offer to a connection that already has one is the host's fresh
+         link (rebuildChatLink): the old one goes first. Candidates for the
+         fresh one that came in ahead of it are kept. */
+      if (pc && pc.remoteDescription && pc.remoteDescription.type) {
+        const early = iceQueue;
+        dropOldLink();
+        createPeerConnection();
+        iceQueue = early;
+        watchConnecting();
+      }
       await pc.setRemoteDescription(new RTCSessionDescription(data.offer));
       while (iceQueue.length) {
         try { await pc.addIceCandidate(iceQueue.shift()); } catch (e) { console.error(e); }
@@ -6144,6 +6205,10 @@ function handleTextMessage(data, sealed = false) {
 
     case "call-restart-answer":
       handleCallRestartAnswer(data);
+      break;
+
+    case "relay-mode":
+      receiveRelayMode(data);
       break;
 
     case "call-net-changed":

@@ -222,11 +222,34 @@ test("a relay: the switch is shown, and says what the links are set to", () => {
   assert.equal(draw({ relayAvailable: true, policy: "relay" }).relayOn, true);
 });
 
-test("the switch turns relay-only on only with a relay, and finds a fresh route at once", () => {
-  const m = app.match(/^function setRelayOnly\(on\)\s*\{[\s\S]*?^\}/m);
-  assert.ok(m, "setRelayOnly not found in app.js");
-  assert.match(m[0], /iceTransportPolicy = on && relayAvailable \? "relay" : "all"/);
-  assert.match(m[0], /applyIceConfig\(\)/);
-  assert.match(m[0], /routesAfterNetworkChange\(\)/);
+test("the switch sets relay-only only with a relay, tells the other side, and the host rebuilds the link", () => {
+  const fn = name => { const m = app.match(new RegExp(`^(async )?function ${name}\\([^)]*\\)\\s*\\{[\\s\\S]*?^\\}`, "m")); assert.ok(m, `${name} not found in app.js`); return m[0]; };
+  assert.match(fn("setRelayRule"), /iceTransportPolicy = on && relayAvailable \? "relay" : "all"/);
+  assert.match(fn("setRelayRule"), /applyIceConfig\(\)/);
+  const set = fn("setRelayOnly");
+  assert.match(set, /dcSendE2e\(\{ type: "relay-mode"/, "told over the sealed channel, never through the server");
+  assert.match(set, /if \(isHost\) setTimeout\(rebuildChatLink/);
+  const got = fn("receiveRelayMode");
+  assert.match(got, /typeof data\.on !== "boolean"/);
+  assert.match(got, /if \(isHost\) rebuildChatLink\(\)/);
+  /* An ICE restart is not enough — the browser keeps a working direct pair.
+     The link must be a fresh connection. */
+  const rebuild = fn("rebuildChatLink");
+  assert.match(rebuild, /createPeerConnection\(\);[\s\S]*createDataChannel\("chat"\)[\s\S]*type: "offer"/);
+  assert.doesNotMatch(rebuild, /iceRestart/);
+  assert.match(app, /case "relay-mode":\s*receiveRelayMode\(data\);/);
   assert.match(app, /relayToggle\.addEventListener\("change", \(\) => setRelayOnly\(relayToggle\.checked\)\)/);
+});
+
+test("a guest offered a fresh link while it has one lets the old one go first, keeping early candidates", () => {
+  const m = app.match(/case "offer":[\s\S]*?break;/);
+  assert.ok(m);
+  assert.match(m[0], /if \(pc && pc\.remoteDescription && pc\.remoteDescription\.type\) \{\s*const early = iceQueue;\s*dropOldLink\(\);\s*createPeerConnection\(\);\s*iceQueue = early;/);
+});
+
+test("the old link goes quietly, and a call on it ends with a word", () => {
+  const m = app.match(/^function dropOldLink\(\)\s*\{[\s\S]*?^\}/m);
+  assert.ok(m);
+  assert.match(m[0], /dataChannel\.onclose = null/);
+  assert.match(m[0], /if \(inCall\) \{ endCall\(false\); appendSys\(t\("relayCallEnded"\)\); \}/);
 });

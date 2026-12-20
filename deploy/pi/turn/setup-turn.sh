@@ -49,7 +49,8 @@ Restart=on-failure
 RestartSec=5
 EOF
 systemctl daemon-reload
-systemctl enable --now coturn-guard.service >/dev/null
+systemctl enable coturn-guard.service >/dev/null 2>&1
+systemctl restart coturn-guard.service
 systemctl enable coturn >/dev/null 2>&1
 systemctl restart coturn
 

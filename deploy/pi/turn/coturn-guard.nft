@@ -1,8 +1,14 @@
 #!/usr/sbin/nft -f
-# The relay may send UDP only to its own relay ports on the Pi's Tailscale
-# address — a second lock behind turnserver.conf's peer rules, so a mistake
-# there cannot turn it into a way to reach the Pi's other services.
+# A second lock behind turnserver.conf's peer rules, so a mistake there
+# cannot turn the relay into a way to reach anything else.
 # Loaded by coturn-guard.service, before coturn starts.
+#
+# - out: the relay may send UDP to its own address only (coturn's
+#   allowed-peer-ip already refuses everything else, so this never fires).
+# - in: what the relay sends there may reach only its other relay ports,
+#   never the Pi's other services on that address. Dropped on arrival, not
+#   on sending: a send refused on the way out (EPERM) makes coturn close the
+#   whole relay connection, so one stray packet ended a good relayed link.
 
 table inet coturn_guard
 delete table inet coturn_guard
@@ -11,7 +17,10 @@ table inet coturn_guard {
   chain out {
     type filter hook output priority 0; policy accept;
     meta skuid "turnserver" meta l4proto udp ip daddr != 100.88.128.9 drop
-    meta skuid "turnserver" meta l4proto udp udp dport != 49160-49299 drop
     meta skuid "turnserver" meta nfproto ipv6 meta l4proto udp drop
+  }
+  chain in {
+    type filter hook input priority 0; policy accept;
+    ip saddr 100.88.128.9 ip daddr 100.88.128.9 udp sport 49160-49299 udp dport != 49160-49299 drop
   }
 }
