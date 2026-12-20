@@ -406,3 +406,37 @@ test("whatever comes back is one of our own words", () => {
     }
   }
 });
+
+/* ══════════════════════════════════════════
+   callRoute, and why a sent picture is held down
+   Asked for when a relayed call ran at 20–30 kb/s on a line that downloads
+   fine: the figures must say whether the route or the sender is short.
+══════════════════════════════════════════ */
+
+function routeReport({ local = "relay", remote = "host", out = 850_000 } = {}) {
+  const m = new Map([
+    ["T", { type: "transport", selectedCandidatePairId: "P" }],
+    ["P", { type: "candidate-pair", state: "succeeded", nominated: true, localCandidateId: "L", remoteCandidateId: "R", availableOutgoingBitrate: out }],
+    ["L", { type: "local-candidate", candidateType: local }],
+    ["R", { type: "remote-candidate", candidateType: remote }]
+  ]);
+  return m;
+}
+
+test("callRoute: a relayed call, and what the browser reckons it can send", () => {
+  assert.deepEqual(S.callRoute(routeReport()), { kind: "relayed", sendKbps: 850 });
+  assert.deepEqual(S.callRoute(routeReport({ local: "srflx", remote: "srflx" })), { kind: "direct", sendKbps: 850 });
+});
+
+test("callRoute: nothing settled yet, or no estimate — nulls, never a guess", () => {
+  assert.deepEqual(S.callRoute(new Map()), { kind: null, sendKbps: null });
+  assert.deepEqual(S.callRoute(routeReport({ out: 0 })), { kind: "relayed", sendKbps: null });
+  assert.deepEqual(S.callRoute(routeReport({ out: null })), { kind: "relayed", sendKbps: null });
+});
+
+test("callVideoStats: the sent picture says what holds it down", () => {
+  const report = new Map([["o", { type: "outbound-rtp", kind: "video", bytesSent: 10, timestamp: 1, qualityLimitationReason: "bandwidth" }]]);
+  assert.equal(S.callVideoStats(report, null).out.limit, "bandwidth");
+  const plain = new Map([["o", { type: "outbound-rtp", kind: "video", bytesSent: 10, timestamp: 1 }]]);
+  assert.equal(S.callVideoStats(plain, null).out.limit, null);
+});

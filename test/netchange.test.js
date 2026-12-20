@@ -134,7 +134,7 @@ test("the network-change events are listened to, and the message is handled", ()
    Data saver on mobile data
 ══════════════════════════════════════════ */
 
-const CAP_SOURCE = [constant("MOBILE_CAMERA_BITRATE"), ...["onMobileData", "keepCameraCap"].map(fn)].join("\n");
+const CAP_SOURCE = [constant("MOBILE_CAMERA_BITRATE"), constant("RELAY_CAMERA_BITRATE"), "let callRelayed = false;", ...["onMobileData", "keepCameraCap"].map(fn)].join("\n");
 
 function camera({ type = "cellular", sharing = false, negotiated = true, busy = false } = {}) {
   const track = { kind: "video" };

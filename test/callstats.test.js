@@ -33,8 +33,8 @@ test("both ways: format, size, frames a second", () => {
     { id: "out", type: "outbound-rtp", kind: "video", codecId: "c1", frameWidth: 1280, frameHeight: 720, framesPerSecond: 29.6, framesSent: 400, bytesSent: 900000, timestamp: 1000 },
     { id: "a",   type: "inbound-rtp",  kind: "audio", codecId: "c3", bytesReceived: 99999, timestamp: 1000 }
   ]));
-  assert.deepEqual(v.in,  { codec: "H264", width: 640,  height: 480, fps: 24, frames: 300, bytes: 500000, kbps: null });
-  assert.deepEqual(v.out, { codec: "H264", width: 1280, height: 720, fps: 30, frames: 400, bytes: 900000, kbps: null });
+  assert.deepEqual(v.in,  { codec: "H264", width: 640,  height: 480, fps: 24, frames: 300, bytes: 500000, kbps: null, limit: null });
+  assert.deepEqual(v.out, { codec: "H264", width: 1280, height: 720, fps: 30, frames: 400, bytes: 900000, kbps: null, limit: null });
 });
 
 test("the rate comes from the change since the last reading", () => {

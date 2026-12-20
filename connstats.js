@@ -304,6 +304,19 @@
    * @returns {{in: object|null, out: object|null, at: number}}
    *          each side {codec, width, height, fps, frames, bytes, kbps}
    */
+  /**
+   * The call's route in a word ("direct", "local", "relayed"), and how much
+   * the browser reckons it can send on it now, in kb/s — or nulls while it
+   * is still deciding. Asked for when a relayed call ran at 20–30 kb/s on a
+   * line that downloads fine: says whether the route or the sender is short.
+   */
+  function callRoute(stats) {
+    const path = describePath(stats);
+    const pair = selectedCandidatePair(stats);
+    const out = pair && pair.availableOutgoingBitrate;
+    return { kind: path ? path.kind : null, sendKbps: out > 0 ? Math.round(out / 1000) : null };
+  }
+
   function callVideoStats(stats, prev) {
     let inbound = null, outbound = null, at = 0;
     const codecs = {};
@@ -332,7 +345,10 @@
         frames: r[framesKey] || 0,
         bytes,
         /* bytes over milliseconds × 8 is kilobits a second */
-        kbps:   ms ? Math.max(0, Math.round(((bytes - before.bytes) * 8) / ms)) : null
+        kbps:   ms ? Math.max(0, Math.round(((bytes - before.bytes) * 8) / ms)) : null,
+        /* Sent only: what the browser says holds the picture down — the line
+           (bandwidth), the processor, something else, or nothing. */
+        limit:  r.qualityLimitationReason || null
       };
     };
     return {
@@ -445,6 +461,6 @@
     selectedCandidatePair, describePath,
     usableAddress, pathAddresses, isPublicAddress,
     OS_NAMES, BROWSER_NAMES, describeDevice, deviceLabel,
-    qualityFromRtt, trafficTotals, callVideoStats, callAudioStats, heldVideo, fmtBytes, timeAgo
+    qualityFromRtt, trafficTotals, callRoute, callVideoStats, callAudioStats, heldVideo, fmtBytes, timeAgo
   };
 });

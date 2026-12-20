@@ -253,3 +253,19 @@ test("the old link goes quietly, and a call on it ends with a word", () => {
   assert.match(m[0], /dataChannel\.onclose = null/);
   assert.match(m[0], /if \(inCall\) \{ endCall\(false\); appendSys\(t\("relayCallEnded"\)\); \}/);
 });
+
+test("a relayed call is sent lighter: camera and screen held below what TCP would queue", () => {
+  const profiles = app.match(/^const RELAY_SCREEN_PROFILES = (\{.*\});$/m);
+  assert.ok(profiles, "RELAY_SCREEN_PROFILES not found");
+  const relay = Function(`return ${profiles[1]}`)();
+  const usual = Function(`return ${app.match(/^const SCREEN_PROFILES = (\{.*\});$/m)[1]}`)();
+  for (const kind of ["still", "moving"]) {
+    assert.ok(relay[kind].bitrate < usual[kind].bitrate, `${kind}: less than usual`);
+    assert.ok(relay[kind].fps <= usual[kind].fps);
+  }
+  assert.equal(relay.still.width, usual.still.width, "a page to read keeps its size, gives up frames");
+  assert.match(app, /callRelayed && RELAY_CAMERA_BITRATE/);
+  assert.match(app, /const set = callRelayed \? RELAY_SCREEN_PROFILES : SCREEN_PROFILES;/);
+  assert.match(app, /if \(route\.kind\) callRelayed = route\.kind === "relayed";/);
+  assert.match(app, /function endCall\(notify = true\) \{\s*stopRinging\(\);\s*callRelayed = false;/);
+});

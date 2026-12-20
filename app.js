@@ -27,7 +27,7 @@
 
    APP_BUILD is written by tools/sync-build.js and by nothing else.
 ══════════════════════════════════════════════ */
-const APP_BUILD = "202612200652-21e7eaad";
+const APP_BUILD = "202612200805-b534d3bc";
 
 function refuseToRunInAStalePage() {
   let builtFor = null;
@@ -6932,13 +6932,21 @@ async function updateCallStats() {
   try { report = await callPc.getStats(); } catch (_) { return; }
   const video = DCS.callVideoStats(report, callStatsLast);
   const sound = DCS.callAudioStats(report, callAudioLast);
+  const route = DCS.callRoute(report);
   callStatsLast = video;
   callAudioLast = sound;
+  if (route.kind) callRelayed = route.kind === "relayed";
   retryLine(report);                        // a picture held down after a bad line, helped back up
   keepCameraCap();                          // data saver on mobile data
   const lines = [];
   if (video.in || video.out) lines.push(`↓ ${describeCallVideo(video.in, t("callVideoNone"))}`, `↑ ${describeCallVideo(video.out, "—")}`);
   if (sound.in || sound.out) lines.push(`${t("callSound")} ↓ ${describeCallSound(sound.in)} · ↑ ${describeCallSound(sound.out)}`);
+  if (route.kind) {
+    const held = { bandwidth: "callHeldLine", cpu: "callHeldDevice" }[video.out && video.out.limit];
+    lines.push([t({ direct: "pathDirect", local: "pathLocal", relayed: "pathRelayed" }[route.kind]),
+                route.sendKbps !== null ? `≈ ${route.sendKbps} kb/s` : null,
+                held ? t(held) : null].filter(Boolean).join(" · "));
+  }
   callStats.textContent = lines.join("\n");
   noteMicLevel(sound.out);
 }
@@ -8323,8 +8331,19 @@ const SCREEN_CAPTURE = { width: { max: SCREEN_MAX.width }, height: { max: SCREEN
    in the picker, ignore it. */
 const SCREEN_SOUND = { suppressLocalAudioPlayback: true };
 
+/* Through the relay, lighter. The relay carries the call over TCP — that is
+   what gets it through a network that slows the direct kind — and TCP
+   queues what the line cannot take instead of dropping it, so a sender that
+   asks for more than fits makes the picture lag and freeze, and the browser
+   then cuts back hard. Asking for less than fits stays smooth. A page to
+   read keeps its size and gives up frames; a video keeps moving, smaller. */
+const RELAY_SCREEN_PROFILES = { still: { width: 1920, height: 1080, fps: 8, bitrate: 1_000_000, hint: "detail" }, moving: { width: 1280, height: 720, fps: 24, bitrate: 1_500_000, hint: "motion" } };
+const RELAY_CAMERA_BITRATE = 500_000;
+let callRelayed = false;                     // the call's own route, from its figures every 2 s
+
 function screenProfile(withSound) {
-  return withSound ? SCREEN_PROFILES.moving : SCREEN_PROFILES.still;
+  const set = callRelayed ? RELAY_SCREEN_PROFILES : SCREEN_PROFILES;
+  return withSound ? set.moving : set.still;
 }
 
 /* ── The shared screen's sound ──────────────
@@ -8505,7 +8524,8 @@ async function keepCameraCap() {
   const pc = callPc;
   if (!pc || sharingScreen) { cameraCapSet = null; return; }   // the screen's limits rule then
   if (lineRetrying.busy) return;            // a line test moves the ceiling for a moment
-  const cap = onMobileData() ? MOBILE_CAMERA_BITRATE : 0;
+  const caps = [onMobileData() && MOBILE_CAMERA_BITRATE, callRelayed && RELAY_CAMERA_BITRATE].filter(Boolean);
+  const cap = caps.length ? Math.min(...caps) : 0;
   if (cap === cameraCapSet) return;
   const camera = localStream?.getVideoTracks()[0];
   const sender = camera && pc.getSenders().find(s => s.track === camera);
@@ -8999,6 +9019,7 @@ endCallBtn.onclick = () => endCall(true);
 
 function endCall(notify = true) {
   stopRinging();
+  callRelayed = false;                     // the next call finds its own route
   inCall = false;
   peerAway = false;
   updateCallPauseNote();
