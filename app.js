@@ -27,7 +27,7 @@
 
    APP_BUILD is written by tools/sync-build.js and by nothing else.
 ══════════════════════════════════════════════ */
-const APP_BUILD = "202612200805-b534d3bc";
+const APP_BUILD = "202612200910-b12ea257";
 
 function refuseToRunInAStalePage() {
   let builtFor = null;
