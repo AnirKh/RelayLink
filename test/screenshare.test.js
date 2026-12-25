@@ -708,7 +708,7 @@ test("big: their screen while they say they share it, yours while you do — the
   const remoteVideo = { style: { left: "", top: "", right: "", bottom: "" } };
   const volume = [];
   const showScreenVolume = on => volume.push(on);
-  const s = new Function("callOverlay", "screenVideo", "MediaStream", "remoteVideo", "showScreenVolume", `
+  const s = new Function("callOverlay", "screenVideo", "MediaStream", "remoteVideo", "showScreenVolume", "layOutBeside", `
     let peerSharing = false, peerScreenTrack = null, sharedScreen = null, callSwapped = true;
     function setCallSwapped(on) { callSwapped = on; callOverlay.classList.toggle("swapped", on); }
     ${body}
@@ -716,7 +716,7 @@ test("big: their screen while they say they share it, yours while you do — the
       showScreenBig,
       set: o => { ({ peerSharing = peerSharing, peerScreenTrack = peerScreenTrack, sharedScreen = sharedScreen } = o); },
       swapped: () => callSwapped
-    };`)(overlay, screenVideo, MediaStream, remoteVideo, showScreenVolume);
+    };`)(overlay, screenVideo, MediaStream, remoteVideo, showScreenVolume, () => {});
   const theirs = { name: "their screen" }, mine = { name: "my screen" };
   const shown = () => screenVideo.srcObject && screenVideo.srcObject.getVideoTracks()[0];
 

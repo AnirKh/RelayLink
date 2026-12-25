@@ -27,7 +27,7 @@
 
    APP_BUILD is written by tools/sync-build.js and by nothing else.
 ══════════════════════════════════════════════ */
-const APP_BUILD = "202612200910-b12ea257";
+const APP_BUILD = "202612250728-d5614251";
 
 function refuseToRunInAStalePage() {
   let builtFor = null;
@@ -7248,6 +7248,7 @@ function showScreenBig() {
   if (big && callSwapped) setCallSwapped(false);
   callOverlay.classList.toggle("screen-big", big);
   showScreenVolume(big && track === peerScreenTrack);    // their film only: yours is turned up or down where it plays
+  layOutBeside();
 }
 
 /* ── Their small picture, movable too ───────
@@ -7311,6 +7312,122 @@ if (window.ResizeObserver) {
   theirViewSizes.observe(callOverlay);
   theirViewSizes.observe(remoteVideo);
 }
+
+/* ── The shared screen beside the pictures ──
+   Reported: on a phone held sideways both small pictures lay over the shared
+   screen's corners, while the space at its two sides stood empty. So where a
+   screen leaves bars at its sides, it moves over just far enough to make them
+   one column, and the two pictures stand in that, theirs above yours. The
+   screen gives up a little of its size if the column needs it, never more
+   than SCREEN_KEEPS allows; with bars above and below instead (a phone held
+   upright) or no room, it is as it was: the screen in the middle, the
+   pictures in their corners.
+
+   A sideways drag on the screen puts the column on the other side. Both
+   pictures can still be dragged anywhere, and stay there until the screen is
+   moved. Where yours was before is kept, and given back afterwards. */
+const BESIDE_MIN   = 78;     // px: the narrowest a small picture gets (style.css has the same)
+const BESIDE_MAX   = 156;
+const BESIDE_GAP   = 8;
+const SCREEN_KEEPS = 0.85;   // of the size it would have with the call to itself
+const SCREEN_SLIDE = 40;     // px of sideways drag that changes the side
+
+/** The screen's width, a small picture's width, and the screen's left edge
+    with the pictures on either side of it — or null when there is no room. */
+function besidePlan(o) {
+  if (!(o.areaW > 0 && o.areaH > 0 && o.videoW > 0 && o.videoH > 0)) return null;
+  const alone = o.areaH * o.videoW / o.videoH;
+  if (alone >= o.areaW) return null;                      // the bars are above and below
+  const room = o.areaW - o.safeL - o.safeR;
+  const width = Math.min(alone, room - BESIDE_MIN - 2 * BESIDE_GAP);
+  if (width < alone * SCREEN_KEEPS) return null;
+  const tile = Math.min(BESIDE_MAX, room - width - 2 * BESIDE_GAP);
+  const column = tile + 2 * BESIDE_GAP;
+  const middle = (o.areaW - width) / 2;
+  return {
+    width, tile,
+    picturesRight: Math.min(middle, o.areaW - o.safeR - column - width),
+    picturesLeft:  Math.max(middle, o.safeL + column)
+  };
+}
+
+let beside = null;               // the plan in use, while the pictures stand beside the screen
+let besideSide = "right";        // the side the pictures are on
+let selfViewBefore = null;       // where your own picture was put before
+let screenSlide = null;          // { id, x0, dx } while the screen is dragged
+
+function clearPlace(video) {
+  for (const side of ["left", "top", "right", "bottom"]) video.style[side] = "";
+}
+
+function layOutBeside() {
+  const big = callOverlay.classList.contains("screen-big");
+  if (big && (callMini || !callOverlay.clientWidth)) return;     // small or hidden: as it was when it comes back
+  const root = getComputedStyle(document.documentElement);
+  const plan = big && !callOverlay.classList.contains("voice-only") ? besidePlan({
+    areaW: callOverlay.clientWidth, areaH: callOverlay.clientHeight,
+    videoW: screenVideo.videoWidth, videoH: screenVideo.videoHeight,
+    safeL: parseFloat(root.getPropertyValue("--safe-left")) || 0,
+    safeR: parseFloat(root.getPropertyValue("--safe-right")) || 0
+  }) : null;
+  if (plan && !beside) {
+    selfViewBefore = { left: localVideo.style.left, top: localVideo.style.top,
+                       right: localVideo.style.right, bottom: localVideo.style.bottom };
+    clearPlace(localVideo);
+    clearPlace(remoteVideo);
+  } else if (!plan && beside) {
+    Object.assign(localVideo.style, selfViewBefore);
+    selfViewBefore = null;
+    screenSlide = null;
+    callOverlay.classList.remove("screen-sliding");
+  }
+  beside = plan;
+  callOverlay.classList.toggle("beside", Boolean(plan));
+  callOverlay.classList.toggle("beside-left", Boolean(plan) && besideSide === "left");
+  if (!plan) { keepSelfViewInside(); return; }
+  const at = besideSide === "left" ? plan.picturesLeft : plan.picturesRight;
+  callOverlay.style.setProperty("--beside-screen-w", `${plan.width}px`);
+  callOverlay.style.setProperty("--beside-screen-x", `${at + (screenSlide ? screenSlide.dx : 0)}px`);
+  callOverlay.style.setProperty("--beside-tile", `${plan.tile}px`);
+}
+
+screenVideo.addEventListener("resize", layOutBeside);     // its shape is known, or has changed
+
+screenVideo.addEventListener("pointerdown", (e) => {
+  if (e.button !== 0 || !beside || callMini || screenSlide) return;
+  if (window.visualViewport && window.visualViewport.scale > 1.01) return;   // zoomed in: the finger looks round
+  screenSlide = { id: e.pointerId, x0: e.clientX, dx: 0 };
+  screenVideo.setPointerCapture(e.pointerId);
+});
+
+screenVideo.addEventListener("pointermove", (e) => {
+  if (!screenSlide || e.pointerId !== screenSlide.id) return;
+  const dx = e.clientX - screenSlide.x0;
+  if (!screenSlide.dx && Math.abs(dx) < SELF_VIEW_SLOP) return;
+  /* It follows the finger as far as it can go; the pull alone picks the side. */
+  const at = besideSide === "left" ? beside.picturesLeft : beside.picturesRight;
+  screenSlide.dx = Math.min(Math.max(dx, beside.picturesRight - at), beside.picturesLeft - at);
+  callOverlay.classList.add("screen-sliding");
+  layOutBeside();
+});
+
+function endScreenSlide(e) {
+  if (!screenSlide || e.pointerId !== screenSlide.id) return;
+  const pulled = e.type === "pointerup" ? e.clientX - screenSlide.x0 : 0;
+  screenSlide = null;
+  callOverlay.classList.remove("screen-sliding");
+  if (Math.abs(pulled) >= SCREEN_SLIDE) {
+    besideSide = pulled > 0 ? "left" : "right";           // the screen to the right leaves the left free
+    clearPlace(localVideo);
+    clearPlace(remoteVideo);
+  }
+  layOutBeside();
+}
+screenVideo.addEventListener("pointerup", endScreenSlide);
+screenVideo.addEventListener("pointercancel", endScreenSlide);
+screenVideo.addEventListener("lostpointercapture", endScreenSlide);
+
+if (window.ResizeObserver) new ResizeObserver(layOutBeside).observe(callOverlay);
 
 const makeSharedVerificationCode = DC.makeSharedVerificationCode;
 const normalizeVerifyCode        = DC.normalizeVerifyCode;

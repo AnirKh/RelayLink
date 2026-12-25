@@ -1172,6 +1172,30 @@ html.in-desktop-app .author-panel { display: none; }
   -webkit-touch-callout: none;
 }
 .call-overlay.screen-big:not(.mini) #remoteVideo.dragging { cursor: grabbing; }
+/* Room at the screen's sides: the screen moves over and the two pictures
+   stand beside it, not on it — see layOutBeside() in app.js, which works out
+   the sizes. Theirs above, yours below; on the left once the screen has been
+   dragged to the right. */
+.call-overlay.beside:not(.mini) #screenVideo {
+  inset: 0 auto auto var(--beside-screen-x);
+  width: var(--beside-screen-w);
+  transition: left 0.2s ease;
+  touch-action: pan-y pinch-zoom;         /* sideways is ours; zooming in stays the browser's */
+  cursor: grab;
+}
+.call-overlay.beside.screen-sliding:not(.mini) #screenVideo { transition: none; cursor: grabbing; }
+.call-overlay.screen-big.beside:not(.mini) #remoteVideo,
+.call-overlay.screen-big.beside:not(.mini) #localVideo {
+  right: calc(8px + var(--safe-right));
+  width: var(--beside-tile); min-width: 0;
+  /* Half each of what is left under the language switch, 8px between them. */
+  max-height: min(180px, calc((100% - 70px - var(--safe-top) - var(--safe-bottom)) / 2));
+}
+.call-overlay.screen-big.beside:not(.mini) #localVideo { bottom: calc(8px + var(--safe-bottom)); }
+.call-overlay.screen-big.beside-left:not(.mini) #remoteVideo,
+.call-overlay.screen-big.beside-left:not(.mini) #localVideo { right: auto; left: calc(8px + var(--safe-left)); }
+.call-overlay.beside-left .screen-volume { left: auto; right: calc(12px + var(--safe-right)); }
+.call-overlay.beside .call-controls { gap: 10px; }        /* clear of the column on a phone */
 /* A screen shared in a voice call — asked for: music from a tab, the song
    showing. Their picture stays 1px for the sound, as in any voice call; who
    it is goes small in the top corner, where their picture would be. */
